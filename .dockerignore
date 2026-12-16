@@ -1,15 +1,20 @@
 __pycache__
+**/__pycache__
 *.pyc
 *.pyo
 *.pyd
 .git
 .gitignore
+.vercel
 .env
 .venv
+.venv/
 .venv-1
+.venv-1/
 env/
 venv/
 task.md
+prep.html
 
 # Large model binary — will be downloaded during Docker build from HuggingFace
 models/embed_model/model.safetensors

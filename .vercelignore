@@ -1,0 +1,19 @@
+.venv/
+.venv-1/
+env/
+venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.git/
+.gitignore
+.vercel/
+.env
+task.md
+prep.html
+
+# Large model binary — pre-downloaded during Dockerfile.vercel build
+models/embed_model/model.safetensors
+models/embed_model/.tmpTGaufV

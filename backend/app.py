@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sentence_transformers import SentenceTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -14,6 +15,7 @@ import os
 import traceback
 from fastapi.staticfiles import StaticFiles
 
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_LOAD_ERROR = None
 
 # ---------------------------------------------------
@@ -46,9 +48,13 @@ try:
 
     torch.set_num_threads(1)
 
+    local_model_dir = os.path.join(BASE_DIR, "models", "embed_model")
+    has_local_weights = os.path.exists(
+        os.path.join(local_model_dir, "model.safetensors")
+    ) or os.path.exists(os.path.join(local_model_dir, "pytorch_model.bin"))
     model_source = (
-        "models/embed_model"
-        if os.path.exists("models/embed_model/model.safetensors")
+        local_model_dir
+        if has_local_weights
         else "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     )
     embed_model = SentenceTransformer(
@@ -56,17 +62,10 @@ try:
         device="cpu",
     )
 
-    try:
-        embed_model = torch.quantization.quantize_dynamic(
-            embed_model, {torch.nn.Linear}, dtype=torch.qint8
-        )
-    except Exception as q_err:
-        print("Note: Dynamic quantization skipped:", q_err)
-
     gc.collect()
 
-    clf = joblib.load("models/clf_baseline.joblib")  # classifier
-    training_data = pd.read_csv("data/train.csv")
+    clf = joblib.load(os.path.join(BASE_DIR, "models", "clf_baseline.joblib"))
+    training_data = pd.read_csv(os.path.join(BASE_DIR, "data", "train.csv"))
     tfidf_vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=1, sublinear_tf=True)
     training_features = tfidf_vectorizer.fit_transform(training_data["text"])
     tfidf_clf = LogisticRegression(max_iter=1000, random_state=42)
@@ -94,6 +93,16 @@ class InputText(BaseModel):
 # ---------------------------------------------------
 
 
+@app.get("/health")
+async def health_check():
+    if MODEL_LOAD_ERROR:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "error", "detail": MODEL_LOAD_ERROR},
+        )
+    return {"status": "ok"}
+
+
 @app.post("/predict")
 async def predict_text(data: InputText):
     try:
@@ -116,7 +125,7 @@ async def predict_text(data: InputText):
         # ---------------------------------------------------
         # Embedding
         # ---------------------------------------------------
-        emb = embed_model.encode([text])
+        emb = np.asarray(embed_model.encode([text]), dtype=np.float32)
         tfidf_features = tfidf_vectorizer.transform([text])
 
         # ---------------------------------------------------
@@ -147,9 +156,7 @@ async def predict_text(data: InputText):
 # ---------------------------------------------------
 # 6. Serve UI directly at http://127.0.0.1:8001/
 # ---------------------------------------------------
-frontend_path = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "frontend")
-)
+frontend_path = os.path.join(BASE_DIR, "frontend")
 if os.path.exists(frontend_path):
     app.mount("/", StaticFiles(directory=frontend_path, html=True), name="frontend")
 
