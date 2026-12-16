@@ -1,6 +1,6 @@
 # 📰 VaarthaAnveshana
 
-[![CI](https://github.com/Sarayu-123/VaarthaAnveshana/actions/workflows/ci.yml/badge.svg)](https://github.com/Sarayu-123/VaarthaAnveshana/actions/workflows/ci.yml)
+
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel)](https://vaarthaanveshana.vercel.app)
 
 ### Multilingual Fake News Verification using NLP & Machine Learning
