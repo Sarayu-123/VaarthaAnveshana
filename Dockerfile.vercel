@@ -16,11 +16,12 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # Pre-download the multilingual embedding model into the image to avoid cold-start downloads
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2').save('/app/models/embed_model')"
 
-# Copy application code and lightweight model/training artifacts
+# Copy application code and persisted model/evaluation artifacts
 COPY backend /app/backend
 COPY frontend /app/frontend
-COPY data /app/data
 COPY models/clf_baseline.joblib /app/models/clf_baseline.joblib
+COPY models/tfidf_pipeline.joblib /app/models/tfidf_pipeline.joblib
+COPY models/metrics.json /app/models/metrics.json
 
 EXPOSE 80
 

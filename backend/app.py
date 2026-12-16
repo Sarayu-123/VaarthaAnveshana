@@ -1,50 +1,59 @@
 # backend/app.py
 
+import gc
+import json
+import os
+import traceback
+from typing import List, Optional
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
-from sentence_transformers import SentenceTransformer
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
-import pandas as pd
+from fastapi.staticfiles import StaticFiles
 import joblib
 from langdetect import detect
 import numpy as np
-import os
-import traceback
-from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from sentence_transformers import SentenceTransformer
+
+from backend.evidence import retrieve_evidence
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_LOAD_ERROR = None
+METRICS_DATA: dict = {}
 
-# ---------------------------------------------------
-# 1. Initialize FastAPI app
-# ---------------------------------------------------
+LANGUAGE_NAME_TO_CODE = {
+    "english": "en",
+    "hindi": "hi",
+    "telugu": "te",
+    "tamil": "ta",
+    "kannada": "kn",
+    "malayalam": "ml",
+    "marathi": "mr",
+    "bengali": "bn",
+    "gujarati": "gu",
+    "punjabi": "pa",
+    "odia": "or",
+}
 
-app = FastAPI(title="Fake News Verifier (Multilingual Semantic Model)")
-
-# ---------------------------------------------------
-# 2. FIX: Allow frontend (index.html) to access backend
-# ---------------------------------------------------
+app = FastAPI(title="VaarthaAnveshana — Multilingual Fake News Verifier")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow ALL websites (frontend)
+    allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["*"],  # GET, POST, etc.
-    allow_headers=["*"],  # Allow all headers
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
-# ---------------------------------------------------
-# 3. Load models one time when server starts
-# ---------------------------------------------------
+print("🔄 Loading models...", flush=True)
 
-print("🔄 Loading models...")
+embed_model = None
+clf = None
+tfidf_pipeline = None
 
 try:
     import torch
-    import gc
 
     torch.set_num_threads(1)
 
@@ -60,41 +69,82 @@ try:
     embed_model = SentenceTransformer(
         model_source,
         device="cpu",
+        model_kwargs={"torch_dtype": torch.bfloat16, "low_cpu_mem_usage": True},
     )
-
     gc.collect()
 
     clf = joblib.load(os.path.join(BASE_DIR, "models", "clf_baseline.joblib"))
-    training_data = pd.read_csv(os.path.join(BASE_DIR, "data", "train.csv"))
-    tfidf_vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=1, sublinear_tf=True)
-    training_features = tfidf_vectorizer.fit_transform(training_data["text"])
-    tfidf_clf = LogisticRegression(max_iter=1000, random_state=42)
-    tfidf_clf.fit(training_features, training_data["label"])
+    tfidf_pipeline = joblib.load(os.path.join(BASE_DIR, "models", "tfidf_pipeline.joblib"))
 
-    del training_data, training_features
+    metrics_path = os.path.join(BASE_DIR, "models", "metrics.json")
+    if os.path.exists(metrics_path):
+        with open(metrics_path, "r", encoding="utf-8") as mf:
+            METRICS_DATA = json.load(mf)
+
     gc.collect()
-
-    print("✅ Semantic and TF-IDF models loaded successfully.")
+    print("✅ Semantic and TF-IDF models loaded successfully.", flush=True)
 except Exception as e:
     MODEL_LOAD_ERROR = str(e)
-    print("❌ Error loading models:", e)
-
-# ---------------------------------------------------
-# 4. Input format
-# ---------------------------------------------------
+    print("❌ Error loading models:", e, flush=True)
 
 
 class InputText(BaseModel):
+    """Prediction request payload."""
+
     text: str
+    language_hint: Optional[str] = None
+    include_evidence: bool = True
 
 
-# ---------------------------------------------------
-# 5. Prediction endpoint
-# ---------------------------------------------------
+def _resolve_language(text: str, hint: Optional[str]) -> str:
+    """Detect language safely and fall back to user hint if needed."""
+    hint_code = None
+    if hint:
+        normalized = hint.strip().lower()
+        if normalized and normalized not in {"auto", "auto-detect"}:
+            hint_code = LANGUAGE_NAME_TO_CODE.get(normalized, normalized)
+
+    try:
+        detected = detect(text)
+    except Exception:
+        detected = "unknown"
+
+    if detected == "unknown" and hint_code:
+        return hint_code
+    return detected
+
+
+def extract_top_signals(pipeline, text: str, top_k: int = 6) -> List[dict]:
+    """Return top contributing TF-IDF terms pushing toward FAKE or REAL."""
+    vectorizer = pipeline.named_steps["tfidf"]
+    classifier = pipeline.named_steps["clf"]
+    features = vectorizer.transform([text])
+    indices = features.nonzero()[1]
+    if len(indices) == 0:
+        return []
+
+    feature_names = vectorizer.get_feature_names_out()
+    coefs = classifier.coef_[0]
+    scored = []
+    for idx in indices:
+        contrib = float(features[0, idx] * coefs[idx])
+        if abs(contrib) > 1e-6:
+            scored.append((abs(contrib), contrib, str(feature_names[idx])))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [
+        {
+            "term": term,
+            "direction": "FAKE" if contrib > 0 else "REAL",
+            "weight": round(mag, 4),
+        }
+        for mag, contrib, term in scored[:top_k]
+    ]
 
 
 @app.get("/health")
-async def health_check():
+def health_check():
+    """Service readiness endpoint."""
     if MODEL_LOAD_ERROR:
         return JSONResponse(
             status_code=503,
@@ -103,68 +153,70 @@ async def health_check():
     return {"status": "ok"}
 
 
+@app.get("/metrics")
+def get_metrics():
+    """Return held-out model benchmark metrics."""
+    if not METRICS_DATA:
+        return JSONResponse(
+            status_code=404,
+            content={"error": "Evaluation metrics not found."},
+        )
+    return METRICS_DATA
+
+
 @app.post("/predict")
-async def predict_text(data: InputText):
+def predict_text(data: InputText):
+    """Classify news text, explain lexical signals, and fetch external evidence."""
     try:
         if MODEL_LOAD_ERROR:
             return {"error": f"Model startup failed: {MODEL_LOAD_ERROR}"}
 
         text = data.text.strip()
-
-        if text == "":
+        if not text:
             return {"error": "No text provided"}
 
-        # ---------------------------------------------------
-        # Language detection (safe)
-        # ---------------------------------------------------
-        try:
-            lang = detect(text)
-        except:
-            lang = "unknown"
+        lang = _resolve_language(text, data.language_hint)
 
-        # ---------------------------------------------------
-        # Embedding
-        # ---------------------------------------------------
         emb = np.asarray(embed_model.encode([text]), dtype=np.float32)
-        tfidf_features = tfidf_vectorizer.transform([text])
-
-        # ---------------------------------------------------
-        # Prediction
-        # ---------------------------------------------------
         semantic_prob = clf.predict_proba(emb)[0]
-        tfidf_prob = tfidf_clf.predict_proba(tfidf_features)[0]
-        prob = (semantic_prob + tfidf_prob) / 2
+        tfidf_prob = tfidf_pipeline.predict_proba([text])[0]
+        prob = (semantic_prob + tfidf_prob) / 2.0
         pred = int(np.argmax(prob))
         confidence = float(prob[pred])
 
-        # ---------------------------------------------------
-        # Output
-        # ---------------------------------------------------
+        top_signals = extract_top_signals(tfidf_pipeline, text, top_k=6)
+
+        if data.include_evidence:
+            evidence, evidence_status = retrieve_evidence(
+                text, lang=lang if lang != "unknown" else "en"
+            )
+        else:
+            evidence, evidence_status = [], "disabled"
+
         return {
             "prediction": "FAKE" if pred == 1 else "REAL",
             "confidence": confidence,
             "language_detected": lang,
+            "semantic_confidence": float(semantic_prob[pred]),
             "tfidf_confidence": float(tfidf_prob[pred]),
-            "embedding_preview": emb[0][:8].tolist(),  # first 8 numbers for display
+            "semantic_fake_prob": float(semantic_prob[1]),
+            "tfidf_fake_prob": float(tfidf_prob[1]),
+            "ensemble_fake_prob": float(prob[1]),
+            "top_signals": top_signals,
+            "evidence": evidence,
+            "evidence_status": evidence_status,
+            "embedding_preview": emb[0][:8].tolist(),
         }
-
     except Exception as e:
         traceback.print_exc()
         return {"error": str(e)}
 
 
-# ---------------------------------------------------
-# 6. Serve UI directly at http://127.0.0.1:8001/
-# ---------------------------------------------------
 frontend_path = os.path.join(BASE_DIR, "frontend")
 if os.path.exists(frontend_path):
     app.mount("/", StaticFiles(directory=frontend_path, html=True), name="frontend")
 
 
-# ---------------------------------------------------
-# For local deployment :
-# uvicorn backend.app:app --reload --host 127.0.0.1 --port 8001
-# ---------------------------------------------------
 if __name__ == "__main__":
     import uvicorn
 

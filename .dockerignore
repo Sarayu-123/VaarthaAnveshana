@@ -1,5 +1,7 @@
 __pycache__
 **/__pycache__
+.pytest_cache
+**/.pytest_cache
 *.pyc
 *.pyo
 *.pyd
@@ -15,6 +17,9 @@ env/
 venv/
 task.md
 prep.html
+tests/
+.github/
+requirements-dev.txt
 
 # Large model binary — will be downloaded during Docker build from HuggingFace
 models/embed_model/model.safetensors

@@ -133,34 +133,52 @@ The Sentence Transformer converts text into dense numerical embeddings that capt
 
 ### TF-IDF Model
 
-The application uses:
+The application uses a persisted scikit-learn `Pipeline` (`models/tfidf_pipeline.joblib`) with a Unicode-aware token pattern that keeps Indic combining characters intact:
 
 ```text
 TfidfVectorizer(
     ngram_range=(1, 2),
+    min_df=2,
+    max_features=30000,
     sublinear_tf=True
 )
 ```
 
-This represents the input using both individual words and two-word combinations.
+This represents the input using both individual words and two-word combinations across English and Indian scripts.
 
-### Classifier
+### Classifier & Explainability
 
-The TF-IDF features are classified using:
+The semantic embeddings and TF-IDF features are scored independently using `LogisticRegression` (`models/clf_baseline.joblib` and `models/tfidf_pipeline.joblib`), averaged into an ensemble probability, and paired with per-token TF-IDF feature contributions (`top_signals`) plus live external reference lookup (`backend/evidence.py`) via Google News RSS and Wikipedia.
 
-```text
-Logistic Regression
-```
+---
 
-The application therefore combines:
+## 📈 Dataset & Benchmark Evaluation
 
-```text
-Semantic Information
-        +
-Lexical Information
-        ↓
-Final Classification
-```
+Models are trained and evaluated on a **4,000-sample balanced dataset** (`2,000 REAL` / `2,000 FAKE`) combining:
+
+* `GonzaloA/fake_news` — 1,200 English general/political news items (600 REAL / 600 FAKE, wire datelines stripped)
+* `nanyy1025/covid_fake_news` — 1,200 English health & social-claim items (600 REAL / 600 FAKE, URLs stripped)
+* `maitry30/Multilingual_Fake_News_Detection` — 1,600 Indian news & fact-check items across Hindi (`hi`), Telugu (`te`), Marathi (`mr`), and Gujarati (`gu`) (200 REAL / 200 FAKE per language)
+
+### Held-Out 80/20 Stratified Evaluation (`n = 800`)
+
+| Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
+| --- | --- | --- | --- | --- | --- |
+| Semantic (`MiniLM-L12-v2` + LR) | 84.25% | 0.8549 | 0.8250 | 0.8397 | 0.9161 |
+| Lexical (`TF-IDF` + LR) | 91.63% | 0.9031 | 0.9325 | 0.9176 | 0.9718 |
+| **Ensemble (50/50 Average)** | **89.50%** | **0.8990** | **0.8900** | **0.8945** | **0.9612** |
+
+### Per-Language Ensemble Performance (`n = 800`)
+
+| Language | Support | Accuracy | F1 | ROC-AUC |
+| --- | --- | --- | --- | --- |
+| English (`en`) | 480 | 87.08% | 0.8697 | 0.9475 |
+| Gujarati (`gu`) | 80 | 87.50% | 0.8750 | 0.9738 |
+| Hindi (`hi`) | 80 | 93.75% | 0.9383 | 0.9800 |
+| Marathi (`mr`) | 80 | 93.75% | 0.9383 | 0.9825 |
+| Telugu (`te`) | 80 | 97.50% | 0.9744 | 0.9906 |
+
+*(Full machine-readable metrics are persisted in `models/metrics.json` and served live at `GET /metrics`.)*
 
 ---
 
@@ -170,27 +188,38 @@ The API returns information such as:
 
 ```json
 {
-  "prediction": "REAL",
-  "confidence": 0.87,
+  "prediction": "FAKE",
+  "confidence": 0.81,
   "language_detected": "en",
-  "tfidf_confidence": 0.82,
-  "embedding_preview": [
-    0.021,
-    -0.143,
-    0.087
+  "semantic_confidence": 0.78,
+  "tfidf_confidence": 0.84,
+  "top_signals": [
+    { "term": "miracle", "direction": "FAKE", "weight": 0.412 }
+  ],
+  "evidence_status": "ok",
+  "evidence": [
+    {
+      "title": "Related news or Wikipedia article",
+      "source": "Google News / Wikipedia",
+      "url": "https://...",
+      "kind": "news"
+    }
   ]
 }
 ```
 
 ### Output Fields
 
-| Field               | Description                                     |
-| ------------------- | ----------------------------------------------- |
-| `prediction`        | Final `REAL` or `FAKE` classification           |
-| `confidence`        | Probability associated with the predicted class |
-| `language_detected` | Detected language code                          |
-| `tfidf_confidence`  | Probability from the TF-IDF classifier          |
-| `embedding_preview` | Preview of the generated semantic embedding     |
+| Field                 | Description                                                |
+| --------------------- | ---------------------------------------------------------- |
+| `prediction`          | Final `REAL` or `FAKE` classification                      |
+| `confidence`          | Ensemble probability associated with the predicted class   |
+| `language_detected`   | Detected language code (with user hint fallback)           |
+| `semantic_confidence` | Probability from the semantic embedding classifier         |
+| `tfidf_confidence`    | Probability from the TF-IDF classifier                     |
+| `top_signals`         | Top contributing TF-IDF n-grams and their class direction  |
+| `evidence`            | Live related articles from Google News RSS & Wikipedia API |
+| `evidence_status`     | Status of external reference lookup (`ok`, `no_matches`, etc.) |
 
 ---
 
@@ -241,32 +270,42 @@ The API returns information such as:
 VaarthaAnveshana/
 │
 ├── backend/
-│   └── app.py
-│       └── FastAPI backend and prediction API
+│   ├── app.py
+│   │   └── FastAPI backend, /health, /metrics, and /predict API
+│   └── evidence.py
+│       └── Google News RSS & Wikipedia context retrieval
 │
 ├── frontend/
 │   ├── index.html
 │   ├── styles.css
 │   └── app.js
-│       └── Web interface and API interaction
+│       └── Web interface, explainability view & evidence panel
 │
 ├── data/
 │   └── train.csv
-│       └── Training dataset
+│       └── 4,000-row balanced multilingual training dataset
 │
 ├── models/
 │   ├── clf_baseline.joblib
-│   │   └── Trained classifier
-│   │
+│   │   └── Trained semantic embedding classifier
+│   ├── tfidf_pipeline.joblib
+│   │   └── Persisted TF-IDF + Logistic Regression pipeline
+│   ├── metrics.json
+│   │   └── Held-out 80/20 evaluation & per-language benchmarks
 │   └── embed_model/
 │       └── Saved Sentence Transformer model
 │
-├── docs/
-│   └── SETUP_GUIDE.md
-│       └── Setup documentation
+├── tests/
+│   └── test_app.py
+│       └── Automated pytest API & unit tests
 │
+├── .github/workflows/ci.yml
+├── docs/SETUP_GUIDE.md
 ├── Dockerfile
+├── Dockerfile.vercel
+├── vercel.json
 ├── requirements.txt
+├── requirements-dev.txt
 ├── trainbaseline.py
 ├── .gitignore
 └── README.md
@@ -323,16 +362,23 @@ source venv/bin/activate
 ### 4. Install Dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt -r requirements-dev.txt
 ```
 
-### 5. Start the FastAPI Server
+### 5. Run Tests (Optional)
+
+```bash
+pytest -v
+```
+
+### 6. Start the FastAPI Server
 
 ```bash
 uvicorn backend.app:app --reload --host 127.0.0.1 --port 7860
 ```
 
-### 6. Open the Application
+### 7. Open the Application
 
 Open the following URL in your browser:
 
@@ -440,7 +486,7 @@ The prediction depends on factors such as:
 
 The confidence score represents the model's classification probability and should **not be interpreted as absolute certainty** that a claim is factually true or false.
 
-The current system classifies the supplied text and does not independently verify the claim against external authoritative sources.
+The external reference lookup retrieves related Google News and Wikipedia matches as context for human verification rather than computing automated factual entailment.
 
 ---
 

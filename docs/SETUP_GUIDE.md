@@ -1,85 +1,60 @@
-STEP 1 – Install Python
-• Go to https://python.org/downloads
-• Download latest Python 3.x installer
-• Run the installer
-• IMPORTANT: Check the option “Add Python to PATH”
-• Click Install
+# Setup Guide — VaarthaAnveshana
 
-Verify installation (in Command Prompt / Terminal):
-python --version
-pip --version
+## Prerequisites
 
+- Python 3.10+ (`3.11` recommended)
+- Git
+- Docker (optional, for containerized builds)
 
-STEP 2 – Install Node.js
-• Go to https://nodejs.org
-• Download the LTS (Long Term Support) version
-• Run the installer and complete installation
+## 1. Create and Activate a Virtual Environment
 
-Verify installation (in Command Prompt / Terminal):
-node --version
-npm --version
+### Windows (PowerShell)
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
 
+### macOS / Linux
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
 
-STEP 3 – Install Yarn (Optional)
-Where: Command Prompt / Terminal
+## 2. Install Dependencies
 
-Command:
-npm install --global yarn
+Install CPU-only PyTorch first to avoid downloading large CUDA libraries, then install application and test dependencies:
 
-Verify installation:
-yarn --version
+```bash
+pip install --upgrade pip
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.txt -r requirements-dev.txt
+```
 
+## 3. Train & Evaluate Models (Optional)
 
-STEP 4 – Install VS Code
-• Go to https://code.visualstudio.com
-• Download VS Code installer
-• Run installer
-• Select “Add to PATH” option
-• Finish installation
+Pre-trained model artifacts (`models/clf_baseline.joblib`, `models/tfidf_pipeline.joblib`, and `models/metrics.json`) are committed in the repository. To retrain from `data/train.csv` and regenerate evaluation metrics:
 
+```bash
+python trainbaseline.py
+```
 
-STEP 5 – Open VS Code from Terminal
-Where: Command Prompt / Terminal
+## 4. Run the Application Locally
 
-Command:
-code .
+```bash
+uvicorn backend.app:app --reload --host 127.0.0.1 --port 7860
+```
 
+Open `http://127.0.0.1:7860/` in your browser.
 
-STEP 6 – Install Python Linter
-Where: VS Code Terminal or Command Prompt
+## 5. Run Automated Tests
 
-Command:
-pip install pylint
-# OR
-pip install flake8
+```bash
+pytest -v
+```
 
+## 6. Run with Docker
 
-STEP 7 – Install Python Formatter
-Where: VS Code Terminal or Command Prompt
-
-Command:
-pip install black
-
-
-STEP 8 – Install ESLint for JavaScript/React
-Where: Inside your project folder terminal
-
-Command:
-npm install --save-dev eslint eslint-plugin-react
-
-
-STEP 9 – Install Prettier Formatter
-Where: Inside project folder terminal
-
-Command:
-npm install --save-dev prettier
-
-
-STEP 10 – Run Frontend Files using Live Server
-Where: VS Code
-
-• Install “Live Server” extension
-• Open an HTML file
-• Right click the file
-• Select “Open with Live Server”
-• Browser opens automatically and reloads when code changes
+```bash
+docker build -t vaarthaanveshana .
+docker run -p 7860:7860 vaarthaanveshana
+```

@@ -1,0 +1,109 @@
+{
+  "dataset": {
+    "total_samples": 4000,
+    "train_samples": 3200,
+    "test_samples": 800,
+    "label_distribution": {
+      "real_0": 2000,
+      "fake_1": 2000
+    },
+    "languages": [
+      "en",
+      "gu",
+      "hi",
+      "mr",
+      "te"
+    ],
+    "sources": [
+      "GonzaloA/fake_news",
+      "Multilingual_Fake_News",
+      "covid_fake_news"
+    ]
+  },
+  "models": {
+    "semantic": {
+      "accuracy": 0.8425,
+      "precision": 0.8549,
+      "recall": 0.825,
+      "f1": 0.8397,
+      "roc_auc": 0.9161,
+      "confusion_matrix": [
+        [
+          344,
+          56
+        ],
+        [
+          70,
+          330
+        ]
+      ]
+    },
+    "tfidf": {
+      "accuracy": 0.9163,
+      "precision": 0.9031,
+      "recall": 0.9325,
+      "f1": 0.9176,
+      "roc_auc": 0.9718,
+      "confusion_matrix": [
+        [
+          360,
+          40
+        ],
+        [
+          27,
+          373
+        ]
+      ]
+    },
+    "ensemble": {
+      "accuracy": 0.895,
+      "precision": 0.899,
+      "recall": 0.89,
+      "f1": 0.8945,
+      "roc_auc": 0.9612,
+      "confusion_matrix": [
+        [
+          360,
+          40
+        ],
+        [
+          44,
+          356
+        ]
+      ]
+    }
+  },
+  "per_language_ensemble": {
+    "en": {
+      "support": 480,
+      "accuracy": 0.8708,
+      "f1": 0.8697,
+      "roc_auc": 0.9475
+    },
+    "gu": {
+      "support": 80,
+      "accuracy": 0.875,
+      "f1": 0.875,
+      "roc_auc": 0.9738
+    },
+    "hi": {
+      "support": 80,
+      "accuracy": 0.9375,
+      "f1": 0.9383,
+      "roc_auc": 0.98
+    },
+    "mr": {
+      "support": 80,
+      "accuracy": 0.9375,
+      "f1": 0.9383,
+      "roc_auc": 0.9825
+    },
+    "te": {
+      "support": 80,
+      "accuracy": 0.975,
+      "f1": 0.9744,
+      "roc_auc": 0.9906
+    }
+  },
+  "trained_at": "2026-12-16T14:29:25.319772+00:00"
+}
