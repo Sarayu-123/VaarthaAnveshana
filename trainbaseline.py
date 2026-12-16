@@ -1,4 +1,4 @@
-"""Train and evaluate VaarthaAnveshana semantic + TF-IDF classifiers."""
+"""Train and evaluate VaarthaAnveshana semantic and TF-IDF fake-news classifiers."""
 
 import json
 import os
@@ -8,7 +8,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sentence_transformers import SentenceTransformer
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
@@ -31,6 +31,10 @@ METRICS_PATH = os.path.join(MODELS_DIR, "metrics.json")
 
 # Preserve Unicode combining marks (e.g., Devanagari/Telugu/Gujarati matras)
 MULTILINGUAL_TOKEN_PATTERN = r"[^\s.,!?;:\"'“”‘’()\[\]{}<>/\\|@#$%^&*_+=~`।॥—–-]{2,}"
+
+# TF-IDF outperforms embeddings on lexical cues, so weight TF-IDF 70% and semantic 30%.
+SEM_WEIGHT = 0.30
+TFIDF_WEIGHT = 0.70
 
 
 def compute_binary_metrics(y_true, y_pred, y_prob_fake) -> dict:
@@ -56,12 +60,13 @@ def build_tfidf_pipeline() -> Pipeline:
                     min_df=2,
                     max_features=30000,
                     sublinear_tf=True,
+                    stop_words=list(ENGLISH_STOP_WORDS),
                     token_pattern=MULTILINGUAL_TOKEN_PATTERN,
                 ),
             ),
             (
                 "clf",
-                LogisticRegression(max_iter=1000, C=1.0, random_state=42),
+                LogisticRegression(max_iter=1000, C=2.0, random_state=42),
             ),
         ]
     )
@@ -82,7 +87,7 @@ def load_embedding_model() -> SentenceTransformer:
 
 
 def main() -> None:
-    """Run stratified evaluation and persist final models and benchmark metrics."""
+    """Run stratified holdout evaluation and persist refitted models and metrics."""
     print(f"Loading dataset from {DATA_PATH}...", flush=True)
     df = pd.read_csv(DATA_PATH).dropna(subset=["text", "label"]).reset_index(drop=True)
     texts = df["text"].astype(str).tolist()
@@ -117,8 +122,8 @@ def main() -> None:
     y_train, y_test = labels[idx_train], labels[idx_test]
     lang_test = [languages[i] for i in idx_test]
 
-    print("Evaluating models on 80/20 stratified split...", flush=True)
-    eval_sem_clf = LogisticRegression(max_iter=1000, C=1.0, random_state=42)
+    print("Evaluating semantic, TF-IDF, and 30/70 weighted ensemble on holdout...", flush=True)
+    eval_sem_clf = LogisticRegression(max_iter=1000, random_state=42)
     eval_sem_clf.fit(X_emb_train, y_train)
     sem_probs = eval_sem_clf.predict_proba(X_emb_test)
 
@@ -126,7 +131,7 @@ def main() -> None:
     eval_tfidf.fit(X_txt_train, y_train)
     tfidf_probs = eval_tfidf.predict_proba(X_txt_test)
 
-    ens_probs = (sem_probs + tfidf_probs) / 2.0
+    ens_probs = SEM_WEIGHT * sem_probs + TFIDF_WEIGHT * tfidf_probs
 
     sem_pred = np.argmax(sem_probs, axis=1)
     tfidf_pred = np.argmax(tfidf_probs, axis=1)
@@ -161,6 +166,10 @@ def main() -> None:
             if "source" in df.columns
             else [],
         },
+        "ensemble_weights": {
+            "semantic": SEM_WEIGHT,
+            "tfidf": TFIDF_WEIGHT,
+        },
         "models": {
             "semantic": compute_binary_metrics(y_test, sem_pred, sem_probs[:, 1]),
             "tfidf": compute_binary_metrics(y_test, tfidf_pred, tfidf_probs[:, 1]),
@@ -171,10 +180,8 @@ def main() -> None:
     }
 
     print("Held-out evaluation summary:", json.dumps(metrics["models"], indent=2), flush=True)
-    print("Per-language ensemble:", json.dumps(per_language, indent=2), flush=True)
-
     print("Refitting final models on full dataset and saving artifacts...", flush=True)
-    final_sem_clf = LogisticRegression(max_iter=1000, C=1.0, random_state=42)
+    final_sem_clf = LogisticRegression(max_iter=1000, random_state=42)
     final_sem_clf.fit(embeddings, labels)
 
     final_tfidf = build_tfidf_pipeline()

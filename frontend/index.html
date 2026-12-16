@@ -15,12 +15,20 @@
                     <p class="subtitle">Multilingual semantic &amp; lexical news analyzer with live evidence lookup</p>
                 </div>
                 <nav class="header-links" aria-label="Display options">
-                    <span class="metrics-pill" id="metricsPill" title="Held-out benchmark accuracy">Loading model stats…</span>
+                    <button class="metrics-pill" id="metricsPill" type="button" title="Toggle held-out benchmark details">Loading stats…</button>
                     <button class="text-link" id="themeToggle" type="button">Toggle Theme</button>
                 </nav>
             </header>
 
-            <textarea id="inputText" placeholder="Paste headline or news text in English, Hindi, Telugu, Marathi, Gujarati…" aria-label="News text"></textarea>
+            <section class="metrics-drawer" id="metricsDrawer" hidden>
+                <div class="metrics-drawer-head">
+                    <strong>Held-Out Evaluation (80/20 Stratified Split)</strong>
+                    <span id="metricsSummary"></span>
+                </div>
+                <div id="metricsTableWrap"></div>
+            </section>
+
+            <textarea id="inputText" placeholder="Paste headline or news text in English, Hindi, Telugu, Marathi, or Gujarati…" aria-label="News text"></textarea>
 
             <div class="controls">
                 <label class="select-wrap">
@@ -32,12 +40,6 @@
                         <option value="te">Telugu</option>
                         <option value="mr">Marathi</option>
                         <option value="gu">Gujarati</option>
-                        <option value="ta">Tamil</option>
-                        <option value="kn">Kannada</option>
-                        <option value="ml">Malayalam</option>
-                        <option value="bn">Bengali</option>
-                        <option value="pa">Punjabi</option>
-                        <option value="or">Odia</option>
                     </select>
                 </label>
                 <button class="secondary-button" id="sampleButton" type="button" title="Load a sample headline for the selected language">Load Sample</button>
@@ -62,6 +64,10 @@
             </section>
 
             <section class="breakdown-panel" id="breakdownPanel" hidden>
+                <div class="breakdown-head">
+                    <span class="signals-label">Model Breakdown</span>
+                    <span class="evidence-status" id="latencyBadge"></span>
+                </div>
                 <div class="breakdown-grid">
                     <div class="model-score">
                         <div class="model-score-head">

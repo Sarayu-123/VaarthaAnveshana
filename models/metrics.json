@@ -20,6 +20,10 @@
       "covid_fake_news"
     ]
   },
+  "ensemble_weights": {
+    "semantic": 0.3,
+    "tfidf": 0.7
+  },
   "models": {
     "semantic": {
       "accuracy": 0.8425,
@@ -39,36 +43,36 @@
       ]
     },
     "tfidf": {
-      "accuracy": 0.9163,
-      "precision": 0.9031,
-      "recall": 0.9325,
-      "f1": 0.9176,
+      "accuracy": 0.915,
+      "precision": 0.9069,
+      "recall": 0.925,
+      "f1": 0.9158,
       "roc_auc": 0.9718,
       "confusion_matrix": [
         [
-          360,
-          40
+          362,
+          38
         ],
         [
-          27,
-          373
+          30,
+          370
         ]
       ]
     },
     "ensemble": {
-      "accuracy": 0.895,
-      "precision": 0.899,
-      "recall": 0.89,
-      "f1": 0.8945,
-      "roc_auc": 0.9612,
+      "accuracy": 0.9325,
+      "precision": 0.9347,
+      "recall": 0.93,
+      "f1": 0.9323,
+      "roc_auc": 0.9748,
       "confusion_matrix": [
         [
-          360,
-          40
+          374,
+          26
         ],
         [
-          44,
-          356
+          28,
+          372
         ]
       ]
     }
@@ -76,34 +80,34 @@
   "per_language_ensemble": {
     "en": {
       "support": 480,
-      "accuracy": 0.8708,
-      "f1": 0.8697,
-      "roc_auc": 0.9475
+      "accuracy": 0.9104,
+      "f1": 0.9102,
+      "roc_auc": 0.9642
     },
     "gu": {
       "support": 80,
-      "accuracy": 0.875,
-      "f1": 0.875,
-      "roc_auc": 0.9738
+      "accuracy": 0.925,
+      "f1": 0.925,
+      "roc_auc": 0.9856
     },
     "hi": {
       "support": 80,
-      "accuracy": 0.9375,
-      "f1": 0.9383,
-      "roc_auc": 0.98
+      "accuracy": 0.975,
+      "f1": 0.975,
+      "roc_auc": 0.9869
     },
     "mr": {
       "support": 80,
-      "accuracy": 0.9375,
-      "f1": 0.9383,
-      "roc_auc": 0.9825
+      "accuracy": 0.975,
+      "f1": 0.975,
+      "roc_auc": 0.9938
     },
     "te": {
       "support": 80,
-      "accuracy": 0.975,
-      "f1": 0.9744,
-      "roc_auc": 0.9906
+      "accuracy": 0.9875,
+      "f1": 0.9873,
+      "roc_auc": 0.9881
     }
   },
-  "trained_at": "2026-12-16T14:29:25.319772+00:00"
+  "trained_at": "2026-12-16T17:37:40.375632+00:00"
 }

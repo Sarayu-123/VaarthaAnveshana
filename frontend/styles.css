@@ -60,14 +60,30 @@ h1 { margin-bottom: 7px; font-size: clamp(24px, 3vw, 31px); line-height: 1.05; l
 .subtitle { margin-bottom: 22px; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .header-links { display: flex; align-items: center; gap: 12px; padding-top: 4px; white-space: nowrap; }
 .metrics-pill {
-    padding: 3px 9px;
+    padding: 4px 10px;
     border: 1px solid var(--line);
     border-radius: 999px;
     background: var(--lemon);
     color: var(--muted);
     font-size: 10px;
     font-weight: 600;
+    cursor: pointer;
 }
+.metrics-pill:hover { color: var(--gold-dark); border-color: var(--gold); }
+.metrics-drawer {
+    margin-bottom: 14px;
+    padding: 11px 13px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--paper-soft);
+    font-size: 11px;
+}
+.metrics-drawer-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 8px; color: var(--ink); }
+.metrics-drawer-head span { color: var(--muted); font-size: 10px; }
+.metrics-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.metrics-table th, .metrics-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(183, 122, 33, 0.2); }
+.metrics-table th { color: var(--muted); font-weight: 700; }
+.breakdown-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .text-link { padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 11px; text-decoration: underline; cursor: pointer; }
 .text-link:hover, .text-link:focus-visible { color: var(--gold-dark); }
 

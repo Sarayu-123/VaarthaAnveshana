@@ -1,10 +1,15 @@
 # 📰 VaarthaAnveshana
 
+[![CI](https://github.com/Sarayu-123/VaarthaAnveshana/actions/workflows/ci.yml/badge.svg)](https://github.com/Sarayu-123/VaarthaAnveshana/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel)](https://vaarthaanveshana.vercel.app)
+
 ### Multilingual Fake News Verification using NLP & Machine Learning
 
-VaarthaAnveshana is a multilingual fake-news classification application that analyzes news text using **Sentence Transformer semantic embeddings** and **TF-IDF with Logistic Regression**.
+**Live App:** [https://vaarthaanveshana.vercel.app](https://vaarthaanveshana.vercel.app)
 
-The system combines semantic and lexical information from the input text to classify it as **REAL** or **FAKE**, while also detecting the language and providing prediction confidence.
+VaarthaAnveshana is a multilingual fake-news classification application supporting **English, Hindi, Telugu, Marathi, and Gujarati** using **Sentence Transformer semantic embeddings**, **TF-IDF with Logistic Regression**, token-level attribution, and live external context lookup.
+
+The system combines semantic and lexical signals (`30%` semantic / `70%` TF-IDF) to classify submitted news claims as **REAL** or **FAKE**, detect the language, highlight top predictive terms, and retrieve related Google News & Wikipedia references.
 
 ---
 
@@ -114,7 +119,7 @@ The TF-IDF representation is passed to a Logistic Regression classifier.
 
 ### Step 6 — Prediction Combination
 
-The probability outputs from the semantic and TF-IDF classifiers are averaged.
+The probability outputs from the semantic (`0.30` weight) and TF-IDF (`0.70` weight) classifiers are combined into a calibrated weighted ensemble probability.
 
 The class with the highest combined probability becomes the final prediction.
 
@@ -140,15 +145,16 @@ TfidfVectorizer(
     ngram_range=(1, 2),
     min_df=2,
     max_features=30000,
-    sublinear_tf=True
+    sublinear_tf=True,
+    stop_words=list(ENGLISH_STOP_WORDS),
 )
 ```
 
-This represents the input using both individual words and two-word combinations across English and Indian scripts.
+This represents the input using informative words and two-word phrases across English and Indian scripts while filtering high-frequency English stopwords.
 
 ### Classifier & Explainability
 
-The semantic embeddings and TF-IDF features are scored independently using `LogisticRegression` (`models/clf_baseline.joblib` and `models/tfidf_pipeline.joblib`), averaged into an ensemble probability, and paired with per-token TF-IDF feature contributions (`top_signals`) plus live external reference lookup (`backend/evidence.py`) via Google News RSS and Wikipedia.
+The semantic embeddings and TF-IDF features are scored independently using `LogisticRegression` (`models/clf_baseline.joblib` and `models/tfidf_pipeline.joblib`), combined via a `30/70` weighted blend (`0.30` semantic + `0.70` TF-IDF), and paired with per-token TF-IDF feature contributions (`top_signals`) plus live external reference lookup (`backend/evidence.py`) via Google News RSS and Wikipedia.
 
 ---
 
@@ -165,18 +171,18 @@ Models are trained and evaluated on a **4,000-sample balanced dataset** (`2,000 
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
 | --- | --- | --- | --- | --- | --- |
 | Semantic (`MiniLM-L12-v2` + LR) | 84.25% | 0.8549 | 0.8250 | 0.8397 | 0.9161 |
-| Lexical (`TF-IDF` + LR) | 91.63% | 0.9031 | 0.9325 | 0.9176 | 0.9718 |
-| **Ensemble (50/50 Average)** | **89.50%** | **0.8990** | **0.8900** | **0.8945** | **0.9612** |
+| Lexical (`TF-IDF` + LR) | 91.50% | 0.9069 | 0.9250 | 0.9158 | 0.9718 |
+| **Ensemble (30/70 Weighted)** | **93.25%** | **0.9347** | **0.9300** | **0.9323** | **0.9748** |
 
 ### Per-Language Ensemble Performance (`n = 800`)
 
 | Language | Support | Accuracy | F1 | ROC-AUC |
 | --- | --- | --- | --- | --- |
-| English (`en`) | 480 | 87.08% | 0.8697 | 0.9475 |
-| Gujarati (`gu`) | 80 | 87.50% | 0.8750 | 0.9738 |
-| Hindi (`hi`) | 80 | 93.75% | 0.9383 | 0.9800 |
-| Marathi (`mr`) | 80 | 93.75% | 0.9383 | 0.9825 |
-| Telugu (`te`) | 80 | 97.50% | 0.9744 | 0.9906 |
+| English (`en`) | 480 | 91.04% | 0.9102 | 0.9642 |
+| Gujarati (`gu`) | 80 | 92.50% | 0.9250 | 0.9856 |
+| Hindi (`hi`) | 80 | 97.50% | 0.9750 | 0.9869 |
+| Marathi (`mr`) | 80 | 97.50% | 0.9750 | 0.9938 |
+| Telugu (`te`) | 80 | 98.75% | 0.9873 | 0.9881 |
 
 *(Full machine-readable metrics are persisted in `models/metrics.json` and served live at `GET /metrics`.)*
 
@@ -189,14 +195,16 @@ The API returns information such as:
 ```json
 {
   "prediction": "FAKE",
-  "confidence": 0.81,
+  "confidence": 0.84,
   "language_detected": "en",
+  "ensemble_weights": { "semantic": 0.3, "tfidf": 0.7 },
   "semantic_confidence": 0.78,
-  "tfidf_confidence": 0.84,
+  "tfidf_confidence": 0.87,
   "top_signals": [
     { "term": "miracle", "direction": "FAKE", "weight": 0.412 }
   ],
   "evidence_status": "ok",
+  "latency_ms": 42.3,
   "evidence": [
     {
       "title": "Related news or Wikipedia article",
@@ -213,11 +221,13 @@ The API returns information such as:
 | Field                 | Description                                                |
 | --------------------- | ---------------------------------------------------------- |
 | `prediction`          | Final `REAL` or `FAKE` classification                      |
-| `confidence`          | Ensemble probability associated with the predicted class   |
+| `confidence`          | Weighted ensemble probability for the predicted class      |
 | `language_detected`   | Detected language code (with user hint fallback)           |
+| `ensemble_weights`    | Weights applied to semantic and TF-IDF probabilities       |
 | `semantic_confidence` | Probability from the semantic embedding classifier         |
 | `tfidf_confidence`    | Probability from the TF-IDF classifier                     |
 | `top_signals`         | Top contributing TF-IDF n-grams and their class direction  |
+| `latency_ms`          | Server-side inference + evidence latency in milliseconds   |
 | `evidence`            | Live related articles from Google News RSS & Wikipedia API |
 | `evidence_status`     | Status of external reference lookup (`ok`, `no_matches`, etc.) |
 

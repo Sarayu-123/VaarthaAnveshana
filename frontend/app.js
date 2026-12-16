@@ -14,9 +14,14 @@ const notice = document.getElementById("notice");
 const predictionBanner = document.getElementById("predictionBanner");
 const historyList = document.getElementById("historyList");
 const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+
 const metricsPill = document.getElementById("metricsPill");
+const metricsDrawer = document.getElementById("metricsDrawer");
+const metricsSummary = document.getElementById("metricsSummary");
+const metricsTableWrap = document.getElementById("metricsTableWrap");
 
 const breakdownPanel = document.getElementById("breakdownPanel");
+const latencyBadge = document.getElementById("latencyBadge");
 const semanticScoreText = document.getElementById("semanticScoreText");
 const tfidfScoreText = document.getElementById("tfidfScoreText");
 const semanticBar = document.getElementById("semanticBar");
@@ -29,12 +34,12 @@ const evidenceList = document.getElementById("evidenceList");
 
 const SAMPLE_HEADLINES = {
   auto: [
-    "Reserve Bank of India issues updated digital payment security guidelines for banks",
-    "BREAKING: Secret government scheme will deposit one lakh rupees into every bank account tonight, forward immediately!",
+    "Reserve Bank of India updates digital payment security guidelines",
+    "URGENT: Miracle lemon water cures every viral disease overnight, forward now!",
   ],
   en: [
     "NASA confirms Mars rover collected new rock samples from ancient lakebed",
-    "URGENT: Drinking warm lemon water with baking soda cures every viral infection in 24 hours!",
+    "URGENT: Secret government plan will cancel all taxes and give free cars tomorrow!",
   ],
   hi: [
     "भारतीय अंतरिक्ष अनुसंधान संगठन ने संचार उपग्रह का सफल प्रक्षेपण किया",
@@ -85,10 +90,36 @@ async function loadModelMetrics() {
     const res = await fetch(`${apiBaseUrl()}/metrics`);
     if (!res.ok) throw new Error("Metrics unavailable");
     const metrics = await res.json();
-    const acc = Math.round(Number(metrics.models?.ensemble?.accuracy || 0) * 100);
-    const f1 = Number(metrics.models?.ensemble?.f1 || 0).toFixed(2);
+    const ens = metrics.models?.ensemble || {};
+    const acc = (Number(ens.accuracy || 0) * 100).toFixed(1);
+    const f1 = Number(ens.f1 || 0).toFixed(2);
     const total = metrics.dataset?.total_samples || 0;
-    metricsPill.textContent = `Holdout Acc ${acc}% · F1 ${f1} · ${total} samples`;
+    metricsPill.textContent = `Acc ${acc}% · F1 ${f1} · ${total} samples`;
+
+    if (metricsSummary && metricsTableWrap) {
+      const langs = (metrics.dataset?.languages || []).join(", ");
+      metricsSummary.textContent = `${total} balanced samples (${langs})`;
+      const langRows = Object.entries(metrics.per_language_ensemble || {})
+        .map(
+          ([lang, m]) => `
+          <tr>
+            <td>${escapeHtml(lang.toUpperCase())}</td>
+            <td>${m.support}</td>
+            <td>${(m.accuracy * 100).toFixed(1)}%</td>
+            <td>${m.f1.toFixed(3)}</td>
+            <td>${m.roc_auc != null ? m.roc_auc.toFixed(3) : "--"}</td>
+          </tr>`,
+        )
+        .join("");
+
+      metricsTableWrap.innerHTML = `
+        <table class="metrics-table">
+          <thead>
+            <tr><th>Lang</th><th>Test N</th><th>Acc</th><th>F1</th><th>AUC</th></tr>
+          </thead>
+          <tbody>${langRows}</tbody>
+        </table>`;
+    }
   } catch {
     metricsPill.textContent = "Hybrid Semantic + TF-IDF";
   }
@@ -130,8 +161,14 @@ function renderHistory() {
 function renderModelBreakdown(data) {
   if (!breakdownPanel) return;
 
-  const semFake = Number(data.semantic_fake_prob ?? (data.prediction === "FAKE" ? data.semantic_confidence : 1 - (data.semantic_confidence ?? 0.5)));
-  const tfidfFake = Number(data.tfidf_fake_prob ?? (data.prediction === "FAKE" ? data.tfidf_confidence : 1 - (data.tfidf_confidence ?? 0.5)));
+  const semFake = Number(
+    data.semantic_fake_prob ??
+      (data.prediction === "FAKE" ? data.semantic_confidence : 1 - (data.semantic_confidence ?? 0.5)),
+  );
+  const tfidfFake = Number(
+    data.tfidf_fake_prob ??
+      (data.prediction === "FAKE" ? data.tfidf_confidence : 1 - (data.tfidf_confidence ?? 0.5)),
+  );
 
   const setBar = (textEl, barEl, fakeProb) => {
     const isFakeSignal = fakeProb >= 0.5;
@@ -144,9 +181,14 @@ function renderModelBreakdown(data) {
   setBar(semanticScoreText, semanticBar, semFake);
   setBar(tfidfScoreText, tfidfBar, tfidfFake);
 
+  if (latencyBadge && data.latency_ms != null) {
+    latencyBadge.textContent = `${data.latency_ms} ms`;
+  }
+
   const signals = Array.isArray(data.top_signals) ? data.top_signals : [];
   if (signals.length === 0) {
-    signalChips.innerHTML = '<span class="signal-empty">No strong lexical n-grams matched vocabulary.</span>';
+    signalChips.innerHTML =
+      '<span class="signal-empty">No strong lexical n-grams matched vocabulary.</span>';
   } else {
     signalChips.innerHTML = signals
       .map(
@@ -268,6 +310,12 @@ inputText.addEventListener("keydown", (event) => {
     verifyNews();
   }
 });
+
+if (metricsPill && metricsDrawer) {
+  metricsPill.addEventListener("click", () => {
+    metricsDrawer.hidden = !metricsDrawer.hidden;
+  });
+}
 
 if (sampleButton) {
   sampleButton.addEventListener("click", () => {

@@ -3,6 +3,7 @@
 import gc
 import json
 import os
+import time
 import traceback
 from typing import List, Optional
 
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 import joblib
 from langdetect import detect
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sentence_transformers import SentenceTransformer
 
 from backend.evidence import retrieve_evidence
@@ -26,23 +27,24 @@ LANGUAGE_NAME_TO_CODE = {
     "english": "en",
     "hindi": "hi",
     "telugu": "te",
-    "tamil": "ta",
-    "kannada": "kn",
-    "malayalam": "ml",
     "marathi": "mr",
-    "bengali": "bn",
     "gujarati": "gu",
-    "punjabi": "pa",
-    "odia": "or",
 }
+
+DEFAULT_WEIGHTS = (0.30, 0.70)
 
 app = FastAPI(title="VaarthaAnveshana — Multilingual Fake News Verifier")
 
+cors_origins = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ORIGINS", "*").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=cors_origins or ["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -51,6 +53,7 @@ print("🔄 Loading models...", flush=True)
 embed_model = None
 clf = None
 tfidf_pipeline = None
+SEM_WEIGHT, TFIDF_WEIGHT = DEFAULT_WEIGHTS
 
 try:
     import torch
@@ -80,6 +83,10 @@ try:
     if os.path.exists(metrics_path):
         with open(metrics_path, "r", encoding="utf-8") as mf:
             METRICS_DATA = json.load(mf)
+        weights_cfg = METRICS_DATA.get("ensemble_weights") or {}
+        if "semantic" in weights_cfg and "tfidf" in weights_cfg:
+            SEM_WEIGHT = float(weights_cfg["semantic"])
+            TFIDF_WEIGHT = float(weights_cfg["tfidf"])
 
     gc.collect()
     print("✅ Semantic and TF-IDF models loaded successfully.", flush=True)
@@ -91,13 +98,13 @@ except Exception as e:
 class InputText(BaseModel):
     """Prediction request payload."""
 
-    text: str
+    text: str = Field(..., max_length=5000)
     language_hint: Optional[str] = None
     include_evidence: bool = True
 
 
 def _resolve_language(text: str, hint: Optional[str]) -> str:
-    """Detect language safely and fall back to user hint if needed."""
+    """Detect language safely and fall back to user hint when needed."""
     hint_code = None
     if hint:
         normalized = hint.strip().lower()
@@ -167,23 +174,27 @@ def get_metrics():
 @app.post("/predict")
 def predict_text(data: InputText):
     """Classify news text, explain lexical signals, and fetch external evidence."""
+    started_at = time.perf_counter()
     try:
         if MODEL_LOAD_ERROR:
-            return {"error": f"Model startup failed: {MODEL_LOAD_ERROR}"}
+            return JSONResponse(
+                status_code=503,
+                content={"error": f"Model startup failed: {MODEL_LOAD_ERROR}"},
+            )
 
         text = data.text.strip()
         if not text:
-            return {"error": "No text provided"}
+            return JSONResponse(status_code=400, content={"error": "No text provided"})
 
         lang = _resolve_language(text, data.language_hint)
 
         emb = np.asarray(embed_model.encode([text]), dtype=np.float32)
         semantic_prob = clf.predict_proba(emb)[0]
         tfidf_prob = tfidf_pipeline.predict_proba([text])[0]
-        prob = (semantic_prob + tfidf_prob) / 2.0
+        prob = SEM_WEIGHT * semantic_prob + TFIDF_WEIGHT * tfidf_prob
+
         pred = int(np.argmax(prob))
         confidence = float(prob[pred])
-
         top_signals = extract_top_signals(tfidf_pipeline, text, top_k=6)
 
         if data.include_evidence:
@@ -193,10 +204,13 @@ def predict_text(data: InputText):
         else:
             evidence, evidence_status = [], "disabled"
 
+        latency_ms = round((time.perf_counter() - started_at) * 1000.0, 1)
+
         return {
             "prediction": "FAKE" if pred == 1 else "REAL",
             "confidence": confidence,
             "language_detected": lang,
+            "ensemble_weights": {"semantic": SEM_WEIGHT, "tfidf": TFIDF_WEIGHT},
             "semantic_confidence": float(semantic_prob[pred]),
             "tfidf_confidence": float(tfidf_prob[pred]),
             "semantic_fake_prob": float(semantic_prob[1]),
@@ -205,11 +219,12 @@ def predict_text(data: InputText):
             "top_signals": top_signals,
             "evidence": evidence,
             "evidence_status": evidence_status,
+            "latency_ms": latency_ms,
             "embedding_preview": emb[0][:8].tolist(),
         }
     except Exception as e:
         traceback.print_exc()
-        return {"error": str(e)}
+        return JSONResponse(status_code=500, content={"error": str(e)})
 
 
 frontend_path = os.path.join(BASE_DIR, "frontend")

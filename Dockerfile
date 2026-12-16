@@ -5,6 +5,7 @@ RUN useradd -m -u 1000 user
 USER user
 ENV HOME=/home/user \
     PATH=/home/user/.local/bin:$PATH \
+    HF_HOME=/tmp/hf \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
