@@ -5,9 +5,7 @@
 
 ### Multilingual Fake News Verification using NLP & Machine Learning
 
-**Live App:** [https://vaarthaanveshana.vercel.app](https://vaarthaanveshana.vercel.app)
-
-VaarthaAnveshana is a multilingual fake-news classification application supporting **English, Hindi, Telugu, Marathi, and Gujarati** using **Sentence Transformer semantic embeddings**, **TF-IDF with Logistic Regression**, token-level attribution, and live external context lookup.
+VaarthaAnveshana is a multilingual fake-news classification application supporting multiple lamguages using **Sentence Transformer semantic embeddings**, **TF-IDF with Logistic Regression**, token-level attribution, and live external context lookup.
 
 The system combines semantic and lexical signals (`30%` semantic / `70%` TF-IDF) to classify submitted news claims as **REAL** or **FAKE**, detect the language, highlight top predictive terms, and retrieve related Google News & Wikipedia references.
 
