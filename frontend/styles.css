@@ -220,7 +220,6 @@ li { margin-bottom: 7px; color: var(--muted); font-size: 11px; line-height: 1.3;
 
 .side-header { align-items: center; }
 .side-header h2 { margin: 0; font-size: 20px; font-weight: 600; }
-.history-link { padding-top: 3px; }
 .history-section { margin-top: 10px; }
 .history-list {
     list-style: none;

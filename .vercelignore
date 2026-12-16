@@ -13,12 +13,9 @@ __pycache__/
 .gitignore
 .vercel/
 .env
-task.md
-prep.html
 tests/
 .github/
 requirements-dev.txt
 
 # Large model binary — pre-downloaded during Dockerfile.vercel build
 models/embed_model/model.safetensors
-models/embed_model/.tmpTGaufV

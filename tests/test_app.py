@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import app
+from backend.app import _resolve_language, app
 from backend.evidence import (
     _filter_wikipedia_results,
     _parse_google_news_xml,
@@ -70,6 +70,7 @@ def test_predict_fake_and_real_verdicts(client):
     assert "semantic_confidence" in fake_data
     assert "tfidf_confidence" in fake_data
     assert "top_signals" in fake_data
+    assert "embedding_preview" not in fake_data
     assert fake_data["evidence"] == []
     assert fake_data["evidence_status"] == "disabled"
 
@@ -147,3 +148,12 @@ def test_evidence_wikipedia_relevance_and_rss_parser():
     assert parsed[0]["title"] == "RBI updates guidelines"
     assert parsed[0]["source"] == "Reuters"
     assert parsed[0]["published_at"] == "16 Dec 2026"
+
+
+def test_resolve_language_handles_short_headlines_and_hints():
+    # langdetect often guesses "ro" or "no" on short English headlines
+    assert _resolve_language("RBI cuts repo rate", "auto") == "en"
+    assert _resolve_language("Fake alert now", "en") == "en"
+    assert _resolve_language("रस्ते बंद झाले आहेत", "mr") == "mr"
+    assert _resolve_language("కొత్త పథకం ప్రారంభం", "auto") == "te"
+    assert _resolve_language("મધ્યમ વરસાદની આગાહી", "auto") == "gu"

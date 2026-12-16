@@ -9,9 +9,6 @@ venv/
 .env
 .vercel/
 .DS_Store
-task.md
-prep.html
 
 # Large model files — downloaded at container startup from HuggingFace
 models/embed_model/model.safetensors
-models/embed_model/.tmpTGaufV

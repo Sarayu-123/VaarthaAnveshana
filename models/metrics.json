@@ -26,53 +26,53 @@
   },
   "models": {
     "semantic": {
-      "accuracy": 0.8425,
-      "precision": 0.8549,
-      "recall": 0.825,
-      "f1": 0.8397,
-      "roc_auc": 0.9161,
+      "accuracy": 0.845,
+      "precision": 0.852,
+      "recall": 0.835,
+      "f1": 0.8434,
+      "roc_auc": 0.9118,
       "confusion_matrix": [
         [
-          344,
-          56
+          342,
+          58
         ],
         [
-          70,
-          330
+          66,
+          334
         ]
       ]
     },
     "tfidf": {
-      "accuracy": 0.915,
-      "precision": 0.9069,
-      "recall": 0.925,
-      "f1": 0.9158,
-      "roc_auc": 0.9718,
+      "accuracy": 0.9012,
+      "precision": 0.8983,
+      "recall": 0.905,
+      "f1": 0.9016,
+      "roc_auc": 0.9609,
       "confusion_matrix": [
         [
-          362,
-          38
+          359,
+          41
         ],
         [
-          30,
-          370
+          38,
+          362
         ]
       ]
     },
     "ensemble": {
-      "accuracy": 0.9325,
-      "precision": 0.9347,
-      "recall": 0.93,
-      "f1": 0.9323,
-      "roc_auc": 0.9748,
+      "accuracy": 0.9163,
+      "precision": 0.9215,
+      "recall": 0.91,
+      "f1": 0.9157,
+      "roc_auc": 0.9667,
       "confusion_matrix": [
         [
-          374,
-          26
+          369,
+          31
         ],
         [
-          28,
-          372
+          36,
+          364
         ]
       ]
     }
@@ -80,34 +80,34 @@
   "per_language_ensemble": {
     "en": {
       "support": 480,
-      "accuracy": 0.9104,
-      "f1": 0.9102,
-      "roc_auc": 0.9642
+      "accuracy": 0.8833,
+      "f1": 0.8824,
+      "roc_auc": 0.9502
     },
     "gu": {
       "support": 80,
-      "accuracy": 0.925,
-      "f1": 0.925,
-      "roc_auc": 0.9856
+      "accuracy": 0.9375,
+      "f1": 0.9383,
+      "roc_auc": 0.9881
     },
     "hi": {
       "support": 80,
       "accuracy": 0.975,
       "f1": 0.975,
-      "roc_auc": 0.9869
+      "roc_auc": 0.9862
     },
     "mr": {
       "support": 80,
       "accuracy": 0.975,
       "f1": 0.975,
-      "roc_auc": 0.9938
+      "roc_auc": 0.9925
     },
     "te": {
       "support": 80,
-      "accuracy": 0.9875,
-      "f1": 0.9873,
-      "roc_auc": 0.9881
+      "accuracy": 0.975,
+      "f1": 0.9744,
+      "roc_auc": 0.9856
     }
   },
-  "trained_at": "2026-12-16T17:37:40.375632+00:00"
+  "trained_at": "2026-12-16T18:06:59.184984+00:00"
 }

@@ -3,6 +3,7 @@
 import gc
 import json
 import os
+import re
 import time
 import traceback
 from typing import List, Optional
@@ -30,6 +31,13 @@ LANGUAGE_NAME_TO_CODE = {
     "marathi": "mr",
     "gujarati": "gu",
 }
+SUPPORTED_LANGUAGES = set(LANGUAGE_NAME_TO_CODE.values())
+
+TELUGU_RE = re.compile(r"[\u0c00-\u0c7f]")
+GUJARATI_RE = re.compile(r"[\u0a80-\u0aff]")
+DEVANAGARI_RE = re.compile(r"[\u0900-\u097f]")
+ASCII_LETTER_RE = re.compile(r"[A-Za-z]")
+NON_ASCII_RE = re.compile(r"[^\x00-\x7f]")
 
 DEFAULT_WEIGHTS = (0.30, 0.70)
 
@@ -104,20 +112,49 @@ class InputText(BaseModel):
 
 
 def _resolve_language(text: str, hint: Optional[str]) -> str:
-    """Detect language safely and fall back to user hint when needed."""
+    """Detect language using Unicode script checks, hint fallback, and langdetect."""
+    stripped = (text or "").strip()
     hint_code = None
     if hint:
         normalized = hint.strip().lower()
         if normalized and normalized not in {"auto", "auto-detect"}:
             hint_code = LANGUAGE_NAME_TO_CODE.get(normalized, normalized)
 
+    if len(TELUGU_RE.findall(stripped)) >= 2:
+        return "te"
+    if len(GUJARATI_RE.findall(stripped)) >= 2:
+        return "gu"
+    if len(DEVANAGARI_RE.findall(stripped)) >= 2:
+        if hint_code in {"hi", "mr"}:
+            return hint_code
+        try:
+            detected_dev = detect(stripped)
+            if detected_dev in {"hi", "mr"}:
+                return detected_dev
+        except Exception:
+            pass
+        return "hi"
+
     try:
-        detected = detect(text)
+        detected = detect(stripped)
     except Exception:
         detected = "unknown"
 
+    # langdetect often guesses random Latin codes ("ro", "no", "af") on short headlines.
+    if hint_code in SUPPORTED_LANGUAGES and (
+        len(stripped) < 60 or detected not in SUPPORTED_LANGUAGES
+    ):
+        return hint_code
     if detected == "unknown" and hint_code:
         return hint_code
+    if (
+        hint_code is None
+        and detected not in SUPPORTED_LANGUAGES
+        and len(stripped) < 40
+        and ASCII_LETTER_RE.search(stripped)
+        and not NON_ASCII_RE.search(stripped)
+    ):
+        return "en"
     return detected
 
 
@@ -220,7 +257,6 @@ def predict_text(data: InputText):
             "evidence": evidence,
             "evidence_status": evidence_status,
             "latency_ms": latency_ms,
-            "embedding_preview": emb[0][:8].tolist(),
         }
     except Exception as e:
         traceback.print_exc()

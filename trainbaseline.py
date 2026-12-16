@@ -1,8 +1,10 @@
 """Train and evaluate VaarthaAnveshana semantic and TF-IDF fake-news classifiers."""
 
+from datetime import datetime, timezone
+import html
 import json
 import os
-from datetime import datetime, timezone
+import re
 
 import joblib
 import numpy as np
@@ -32,9 +34,65 @@ METRICS_PATH = os.path.join(MODELS_DIR, "metrics.json")
 # Preserve Unicode combining marks (e.g., Devanagari/Telugu/Gujarati matras)
 MULTILINGUAL_TOKEN_PATTERN = r"[^\s.,!?;:\"'“”‘’()\[\]{}<>/\\|@#$%^&*_+=~`।॥—–-]{2,}"
 
+WIRE_DATELINE_RE = re.compile(
+    r"\b(?:[A-Z][A-Za-z.\s-]{0,30}\s*)?\((?:Reuters|AP|AFP|PTI|ANI)\)\s*[-–—:]?\s*",
+    flags=re.IGNORECASE,
+)
+URL_RE = re.compile(r"https?://\S+|www\.\S+")
+MENTION_RE = re.compile(r"@[A-Za-z0-9_]+")
+RT_PREFIX_RE = re.compile(r"\bRT\b\s*:?\s*", flags=re.IGNORECASE)
+WS_RE = re.compile(r"\s+")
+
 # TF-IDF outperforms embeddings on lexical cues, so weight TF-IDF 70% and semantic 30%.
 SEM_WEIGHT = 0.30
 TFIDF_WEIGHT = 0.70
+
+
+def clean_training_text(text: str) -> str:
+    """Strip wire-service dateline leaks, HTML entities, URLs, and @mentions."""
+    cleaned = html.unescape(str(text or ""))
+    cleaned = WIRE_DATELINE_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\breuters\b", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = URL_RE.sub(" ", cleaned)
+    cleaned = MENTION_RE.sub(" ", cleaned)
+    cleaned = RT_PREFIX_RE.sub(" ", cleaned)
+    return WS_RE.sub(" ", cleaned).strip()
+
+
+def extract_lead_headline(text: str) -> str:
+    """Return balanced lead headline from longer multi-sentence items to reduce length skew."""
+    if len(text.split()) < 28:
+        return ""
+    lead = re.split(r"(?<=[.!?।])\s+", text.strip(), maxsplit=1)[0].strip()
+    return lead if 5 <= len(lead.split()) <= 24 else ""
+
+
+def sample_balanced_leads(
+    texts: list[str],
+    labels: np.ndarray,
+    languages: list[str],
+) -> tuple[list[str], np.ndarray]:
+    """Build 1:1 FAKE/REAL lead headlines per language from training rows only."""
+    by_lang: dict[str, dict[int, list[str]]] = {}
+    for txt, lbl, lang in zip(texts, labels.tolist(), languages):
+        lead = extract_lead_headline(txt)
+        if not lead or lead == txt:
+            continue
+        by_lang.setdefault(lang, {0: [], 1: []})[int(lbl)].append(lead)
+
+    extra_texts: list[str] = []
+    extra_labels: list[int] = []
+    for lang in sorted(by_lang):
+        real_leads = by_lang[lang][0]
+        fake_leads = by_lang[lang][1]
+        n = min(len(real_leads), len(fake_leads))
+        if n == 0:
+            continue
+        extra_texts.extend(real_leads[:n])
+        extra_labels.extend([0] * n)
+        extra_texts.extend(fake_leads[:n])
+        extra_labels.extend([1] * n)
+    return extra_texts, np.asarray(extra_labels, dtype=int)
 
 
 def compute_binary_metrics(y_true, y_pred, y_prob_fake) -> dict:
@@ -87,10 +145,13 @@ def load_embedding_model() -> SentenceTransformer:
 
 
 def main() -> None:
-    """Run stratified holdout evaluation and persist refitted models and metrics."""
+    """Clean wire-dateline leaks, run stratified holdout eval, and persist artifacts."""
     print(f"Loading dataset from {DATA_PATH}...", flush=True)
     df = pd.read_csv(DATA_PATH).dropna(subset=["text", "label"]).reset_index(drop=True)
-    texts = df["text"].astype(str).tolist()
+    df["text"] = df["text"].astype(str).map(clean_training_text)
+    df = df[df["text"].str.len() > 0].reset_index(drop=True)
+
+    texts = df["text"].tolist()
     labels = df["label"].astype(int).to_numpy()
     languages = (
         df["language"].astype(str).tolist()
@@ -101,13 +162,6 @@ def main() -> None:
     if pd.Series(strat_key).value_counts().min() < 2:
         strat_key = labels
 
-    embed_model = load_embedding_model()
-    print(f"Encoding {len(texts)} texts...", flush=True)
-    embeddings = np.asarray(
-        embed_model.encode(texts, batch_size=64, show_progress_bar=True),
-        dtype=np.float32,
-    )
-
     indices = np.arange(len(texts))
     idx_train, idx_test = train_test_split(
         indices,
@@ -116,19 +170,60 @@ def main() -> None:
         stratify=strat_key,
     )
 
-    X_emb_train, X_emb_test = embeddings[idx_train], embeddings[idx_test]
     X_txt_train = [texts[i] for i in idx_train]
     X_txt_test = [texts[i] for i in idx_test]
     y_train, y_test = labels[idx_train], labels[idx_test]
+    lang_train = [languages[i] for i in idx_train]
     lang_test = [languages[i] for i in idx_test]
+
+    train_leads, train_lead_y = sample_balanced_leads(X_txt_train, y_train, lang_train)
+    full_leads, full_lead_y = sample_balanced_leads(texts, labels, languages)
+    print(
+        f"Balanced short-headline views: {len(train_leads)} train-split, {len(full_leads)} full-refit",
+        flush=True,
+    )
+
+    embed_model = load_embedding_model()
+    print(f"Encoding {len(texts)} base texts...", flush=True)
+    base_embeddings = np.asarray(
+        embed_model.encode(texts, batch_size=64, show_progress_bar=True),
+        dtype=np.float32,
+    )
+    print(f"Encoding {len(full_leads)} balanced lead headlines...", flush=True)
+    full_lead_emb = (
+        np.asarray(
+            embed_model.encode(full_leads, batch_size=64, show_progress_bar=False),
+            dtype=np.float32,
+        )
+        if full_leads
+        else np.empty((0, base_embeddings.shape[1]), dtype=np.float32)
+    )
+    train_lead_emb = (
+        np.asarray(
+            embed_model.encode(train_leads, batch_size=64, show_progress_bar=False),
+            dtype=np.float32,
+        )
+        if train_leads
+        else np.empty((0, base_embeddings.shape[1]), dtype=np.float32)
+    )
+
+    X_emb_train = (
+        np.vstack([base_embeddings[idx_train], train_lead_emb])
+        if len(train_lead_emb)
+        else base_embeddings[idx_train]
+    )
+    y_sem_train = (
+        np.concatenate([y_train, train_lead_y]) if len(train_lead_y) else y_train
+    )
+    X_emb_test = base_embeddings[idx_test]
 
     print("Evaluating semantic, TF-IDF, and 30/70 weighted ensemble on holdout...", flush=True)
     eval_sem_clf = LogisticRegression(max_iter=1000, random_state=42)
-    eval_sem_clf.fit(X_emb_train, y_train)
+    eval_sem_clf.fit(X_emb_train, y_sem_train)
     sem_probs = eval_sem_clf.predict_proba(X_emb_test)
 
     eval_tfidf = build_tfidf_pipeline()
-    eval_tfidf.fit(X_txt_train, y_train)
+    eval_tfidf.fit(X_txt_train + train_leads, y_sem_train)
     tfidf_probs = eval_tfidf.predict_proba(X_txt_test)
 
     ens_probs = SEM_WEIGHT * sem_probs + TFIDF_WEIGHT * tfidf_probs
@@ -181,11 +276,18 @@ def main() -> None:
 
     print("Held-out evaluation summary:", json.dumps(metrics["models"], indent=2), flush=True)
     print("Refitting final models on full dataset and saving artifacts...", flush=True)
+    X_emb_full = (
+        np.vstack([base_embeddings, full_lead_emb])
+        if len(full_lead_emb)
+        else base_embeddings
+    )
+    y_full = np.concatenate([labels, full_lead_y]) if len(full_lead_y) else labels
+
     final_sem_clf = LogisticRegression(max_iter=1000, random_state=42)
-    final_sem_clf.fit(embeddings, labels)
+    final_sem_clf.fit(X_emb_full, y_full)
 
     final_tfidf = build_tfidf_pipeline()
-    final_tfidf.fit(texts, labels)
+    final_tfidf.fit(texts + full_leads, y_full)
 
     os.makedirs(MODELS_DIR, exist_ok=True)
     joblib.dump(final_sem_clf, CLF_PATH)

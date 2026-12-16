@@ -160,29 +160,29 @@ The semantic embeddings and TF-IDF features are scored independently using `Logi
 
 ## 📈 Dataset & Benchmark Evaluation
 
-Models are trained and evaluated on a **4,000-sample balanced dataset** (`2,000 REAL` / `2,000 FAKE`) combining:
+Models are trained and evaluated on a **4,000-sample balanced dataset** (`2,000 REAL` / `2,000 FAKE`, wire datelines, `@mentions`, and `RT` tags cleaned, plus per-language 1:1 balanced lead-headline training views to curb short-text length bias) combining:
 
 * `GonzaloA/fake_news` — 1,200 English general/political news items (600 REAL / 600 FAKE, wire datelines stripped)
-* `nanyy1025/covid_fake_news` — 1,200 English health & social-claim items (600 REAL / 600 FAKE, URLs stripped)
+* `nanyy1025/covid_fake_news` — 1,200 English health & social-claim items (600 REAL / 600 FAKE, URLs and mentions stripped)
 * `maitry30/Multilingual_Fake_News_Detection` — 1,600 Indian news & fact-check items across Hindi (`hi`), Telugu (`te`), Marathi (`mr`), and Gujarati (`gu`) (200 REAL / 200 FAKE per language)
 
 ### Held-Out 80/20 Stratified Evaluation (`n = 800`)
 
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
 | --- | --- | --- | --- | --- | --- |
-| Semantic (`MiniLM-L12-v2` + LR) | 84.25% | 0.8549 | 0.8250 | 0.8397 | 0.9161 |
-| Lexical (`TF-IDF` + LR) | 91.50% | 0.9069 | 0.9250 | 0.9158 | 0.9718 |
-| **Ensemble (30/70 Weighted)** | **93.25%** | **0.9347** | **0.9300** | **0.9323** | **0.9748** |
+| Semantic (`MiniLM-L12-v2` + LR) | 84.50% | 0.8520 | 0.8350 | 0.8434 | 0.9118 |
+| Lexical (`TF-IDF` + LR) | 90.12% | 0.8983 | 0.9050 | 0.9016 | 0.9609 |
+| **Ensemble (30/70 Weighted)** | **91.63%** | **0.9215** | **0.9100** | **0.9157** | **0.9667** |
 
 ### Per-Language Ensemble Performance (`n = 800`)
 
 | Language | Support | Accuracy | F1 | ROC-AUC |
 | --- | --- | --- | --- | --- |
-| English (`en`) | 480 | 91.04% | 0.9102 | 0.9642 |
-| Gujarati (`gu`) | 80 | 92.50% | 0.9250 | 0.9856 |
-| Hindi (`hi`) | 80 | 97.50% | 0.9750 | 0.9869 |
-| Marathi (`mr`) | 80 | 97.50% | 0.9750 | 0.9938 |
-| Telugu (`te`) | 80 | 98.75% | 0.9873 | 0.9881 |
+| English (`en`) | 480 | 88.33% | 0.8824 | 0.9502 |
+| Gujarati (`gu`) | 80 | 93.75% | 0.9383 | 0.9881 |
+| Hindi (`hi`) | 80 | 97.50% | 0.9750 | 0.9862 |
+| Marathi (`mr`) | 80 | 97.50% | 0.9750 | 0.9925 |
+| Telugu (`te`) | 80 | 97.50% | 0.9744 | 0.9856 |
 
 *(Full machine-readable metrics are persisted in `models/metrics.json` and served live at `GET /metrics`.)*
 
